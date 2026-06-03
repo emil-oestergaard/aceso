@@ -21,7 +21,7 @@ Every `POLL_INTERVAL_SECONDS` (default 30s) Aceso:
    reached over a plain WireGuard tunnel from the VPS (see
    [ADR-003](docs/adr/003-plain-wireguard-over-tailscale.md) and
    the runbook in [`docs/pi-deploy.md`](docs/pi-deploy.md)); in dev,
-   `docker-compose.dev.yml` ships a local Ollama container.
+   `deploy/dev/docker-compose.yml` ships a local Ollama container.
 4. **On success:** logs the diagnosis to stdout and appends the full
    incident as a JSON line to `/data/incidents.json`.
 5. **On failure (Ollama unreachable / errored):** does NOT invent a
@@ -37,8 +37,10 @@ as you like.
 
 ```
 aceso/
-├── docker-compose.yml      # production: external "monitoring" network
-├── docker-compose.dev.yml  # local stack (prom + loki + promtail + ollama + aceso)
+├── docker-compose.yml      # production agent: external "monitoring" network
+├── deploy/
+│   ├── dev/                # local smoke-test stack (compose + 4 configs)
+│   └── prod/               # CX23 production observability stack (compose + 4 configs)
 ├── agent/
 │   ├── Dockerfile          # multi-stage build, static binary, non-root
 │   ├── main.go             # entrypoint + polling loop + chain wiring
@@ -51,7 +53,6 @@ aceso/
 │   ├── escalate.go         # Escalator (log line + ntfy.sh push on chain failure)
 │   ├── brain.go            # prompt builder + incident persistence + escalation routing
 │   └── go.mod
-├── config/                 # dev-stack configs (prometheus, loki, promtail)
 ├── docs/                   # status, INDEX, dev-stack, etc.
 └── README.md
 ```
@@ -115,14 +116,14 @@ If your monitoring services live elsewhere, override the URLs in
 
 ## Running with Docker (local development)
 
-Use `docker-compose.dev.yml` to bring up a self-contained stack
+Use `deploy/dev/docker-compose.yml` to bring up a self-contained stack
 (Prometheus + Loki + Promtail + Ollama + Aceso) on a private bridge
 network. This compose **builds the image from local source**, so
 edits to `agent/` are picked up by `--build`:
 
 ```sh
-docker compose -f docker-compose.dev.yml up --build -d
-docker compose -f docker-compose.dev.yml logs -f aceso
+docker compose -f deploy/dev/docker-compose.yml up --build -d
+docker compose -f deploy/dev/docker-compose.yml logs -f aceso
 ```
 
 See [`docs/dev-stack.md`](docs/dev-stack.md) for the full dev flow.

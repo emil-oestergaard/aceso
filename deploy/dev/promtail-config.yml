@@ -1,6 +1,6 @@
 # Promtail config for Aceso's local dev stack.
 #
-# Prod counterpart: monitoring/promtail-config.yml. The two share a filename
+# Prod counterpart: deploy/prod/promtail-config.yml. The two share a filename
 # but diverge on purpose (dev = /tmp positions, no host label; prod =
 # persisted positions, host=cx23, default job label). Keep both; do not merge.
 #

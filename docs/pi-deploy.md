@@ -147,7 +147,7 @@ docker compose logs -f aceso
 
 The first tick will hit the Pi via the tunnel. Watch for one full
 incident landing in `/data/incidents.json` from a synthetic alert
-(`docker-compose.dev.yml`'s always-firing test alert is convenient).
+(`deploy/dev/docker-compose.yml`'s always-firing test alert is convenient).
 
 ### Phase 4: rollback
 
@@ -215,7 +215,7 @@ would silently disarm the entire observability layer. Use
 ## Phase 5: soak
 
 Before pointing the agent at production Prometheus/Loki, run for **one
-week** against the dev stack (`docker-compose.dev.yml` + always-firing
+week** against the dev stack (`deploy/dev/docker-compose.yml` + always-firing
 test alert). Watch for:
 
 - **Slow memory leaks on the Pi.** `journalctl -u ollama` should not

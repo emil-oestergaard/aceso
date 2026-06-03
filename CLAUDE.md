@@ -53,7 +53,8 @@ Docker quickstart and the full env-var reference live in [`README.md`](README.md
 - `agent/go.mod` — module manifest, toolchain pin (`go1.26.2`)
 - `agent/Dockerfile` — multi-stage static build, non-root runtime
 - `docker-compose.yml` — `aceso` service, `/data` volume, external `monitoring` network
-- `monitoring/` — CX23 observability stack (Prometheus + Loki + Promtail + node-exporter)
+- `deploy/dev/` — local smoke-test stack: compose + Prometheus/Loki/Promtail/test-alert configs
+- `deploy/prod/` — CX23 observability stack: compose + Prometheus/Loki/Promtail/node-exporter (creates the external `monitoring` network)
 - `scripts/` — Pi inference-plane deploy (`pi-setup.sh`, `cx23-setup.sh`, `templates/`)
 
 ## For deeper context, read the matching doc

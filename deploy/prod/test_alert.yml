@@ -11,7 +11,7 @@
 # in /data/incidents.json, disable this by emptying the rule group:
 #   echo 'groups: []' > test_alert.yml
 #   docker compose restart prometheus
-# Do NOT `mv` the file — `monitoring/docker-compose.yml` bind-mounts this
+# Do NOT `mv` the file — `deploy/prod/docker-compose.yml` bind-mounts this
 # exact path into the prometheus container, and renaming will fail the
 # next restart (see docs/status.md "Lessons learned" 2026-05-20).
 # Aceso will then only react to real alerts you define.

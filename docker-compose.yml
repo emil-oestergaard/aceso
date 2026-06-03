@@ -2,7 +2,7 @@
 #
 # Pulls a pre-built image from GHCR. Build is automated by
 # .github/workflows/build.yml on every push to main. To build from
-# local source instead, use docker-compose.dev.yml.
+# local source instead, use deploy/dev/docker-compose.yml.
 #
 # Assumes Prometheus, Loki, and Ollama are already running and reachable on
 # the external "monitoring" network. Hostnames below match common defaults;

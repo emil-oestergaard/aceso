@@ -203,7 +203,7 @@ If you see a Go panic, a `config error`, or
 If your CX23 has any firing alert right now, the agent will log it.
 If not, force one — either by stopping one of the services Prometheus
 already alerts on, or by adding the synthetic alert from
-[`dev-stack.md`](dev-stack.md) (`config/test_alert.yml`, labelled
+[`dev-stack.md`](dev-stack.md) (`deploy/dev/test_alert.yml`, labelled
 `job=aceso-self-test`) to your real Prometheus's rule files
 temporarily.
 
@@ -274,7 +274,7 @@ commit that lands the row update.
 
 You have two choices during the soak week:
 
-- **Synthetic only**: temporarily mirror `config/test_alert.yml` into
+- **Synthetic only**: temporarily mirror `deploy/dev/test_alert.yml` into
   the real Prometheus's rules dir. The agent diagnoses one always-
   firing alert every 30 s. Use this if your real alerting surface is
   noisy and you don't want the soak signal drowned out.
