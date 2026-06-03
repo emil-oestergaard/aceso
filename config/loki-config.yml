@@ -1,5 +1,9 @@
 # Loki config for Aceso's local dev stack.
 #
+# Prod counterpart: monitoring/loki-config.yml. The two share a filename
+# but diverge on purpose (dev = 168h retention, /tmp positions; prod = 720h
+# retention, persisted positions). Keep both; do not merge — see docs/dev-stack.md.
+#
 # Single-binary, no auth, in-memory ring, filesystem object store —
 # the smallest viable Loki for a smoke test. NOT suitable for
 # production: there is no replication, no shared storage, and no

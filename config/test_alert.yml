@@ -1,5 +1,10 @@
 # Always-firing test alert for Aceso's local dev stack.
 #
+# Kept on purpose: the dev smoke test needs a deterministic alert to fire on
+# every `up`. Prod counterpart: monitoring/test_alert.yml, which is RETIRED
+# (groups: []) after first-tick verification. Do not "fix" this file to match
+# prod — the two diverge by design. See docs/dev-stack.md.
+#
 # vector(1) > 0 evaluates to a single-sample vector on every tick, so
 # this alert is always active. With evaluation_interval=5s and rule
 # group interval=10s, expect "firing" within ~10 s of bringing the
