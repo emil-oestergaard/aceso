@@ -1,6 +1,6 @@
 # Loki config for Aceso's local dev stack.
 #
-# Prod counterpart: monitoring/loki-config.yml. The two share a filename
+# Prod counterpart: deploy/prod/loki-config.yml. The two share a filename
 # but diverge on purpose (dev = 168h retention, /tmp positions; prod = 720h
 # retention, persisted positions). Keep both; do not merge — see docs/dev-stack.md.
 #

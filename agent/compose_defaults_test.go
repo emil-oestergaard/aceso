@@ -36,7 +36,7 @@ import (
 func TestComposeBackendOrderDefaultsAreUsable(t *testing.T) {
 	composeFiles := []string{
 		"../docker-compose.yml",
-		"../docker-compose.dev.yml",
+		"../deploy/dev/docker-compose.yml",
 	}
 
 	pattern := regexp.MustCompile(`BACKEND_ORDER:\s*\$\{BACKEND_ORDER:-([^}]+)\}`)

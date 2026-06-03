@@ -29,8 +29,8 @@ The repo has three composes now:
 
 | Compose | Purpose | Brings up |
 |---------|---------|-----------|
-| `docker-compose.dev.yml` | Local dev smoke test on your laptop | Everything in one network, builds Aceso from source, includes Ollama. |
-| `monitoring/docker-compose.yml` | **CX23 observability stack** | Prometheus + Loki + Promtail + node-exporter. *Creates* the shared `monitoring` Docker network. |
+| `deploy/dev/docker-compose.yml` | Local dev smoke test on your laptop | Everything in one network, builds Aceso from source, includes Ollama. |
+| `deploy/prod/docker-compose.yml` | **CX23 observability stack** | Prometheus + Loki + Promtail + node-exporter. *Creates* the shared `monitoring` Docker network. |
 | `docker-compose.yml` | CX23 Aceso agent | Aceso alone, pulled from GHCR, joining the `monitoring` network as external. |
 
 Separation buys you three things:
@@ -43,7 +43,7 @@ Separation buys you three things:
    that should outlive any one app. Aceso is one consumer of it; a
    future app on the same CX23 can join `monitoring` and be observed
    too, without touching this stack.
-3. **Clean shutdown**: `cd monitoring && docker compose down` cleans up
+3. **Clean shutdown**: `cd deploy/prod && docker compose down` cleans up
    exactly the observability containers, not Aceso.
 
 ## Bring it up
@@ -155,7 +155,7 @@ echo 'groups: []' > test_alert.yml
 docker compose restart prometheus
 ```
 
-Do **not** `mv` the file. `monitoring/docker-compose.yml` bind-mounts
+Do **not** `mv` the file. `deploy/prod/docker-compose.yml` bind-mounts
 the exact path `./test_alert.yml:/etc/prometheus/test_alert.yml`;
 renaming the host file makes the next `docker compose restart` fail
 (`not a directory: Are you trying to mount a directory onto a file`) and

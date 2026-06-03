@@ -13,12 +13,12 @@ The operator can rebuild the agent binary on their laptop, save the
 image to a tarball with `docker save`, and `docker load` it on the
 CX23 — without GHCR, without GitHub Actions, without an internet
 connection beyond the laptop's. The dev compose
-(`docker-compose.dev.yml`) already builds from local source and is
+(`deploy/dev/docker-compose.yml`) already builds from local source and is
 preserved as the canonical sovereign-build path:
 
 ```bash
 # On the operator's laptop
-docker compose -f docker-compose.dev.yml build aceso
+docker compose -f deploy/dev/docker-compose.yml build aceso
 docker save aceso:dev | ssh deploy@cx23 'docker load'
 
 # On the CX23
@@ -95,7 +95,7 @@ push to `main`:
   so the operator pins a SHA in `.env` for production
   (`ACESO_IMAGE=ghcr.io/emil-oestergaard/aceso:sha-<short-sha>`)
   and rolls back by editing the SHA.
-- `docker-compose.dev.yml` keeps `build: ./agent` unchanged. The
+- `deploy/dev/docker-compose.yml` keeps `build: ./agent` unchanged. The
   build-from-source path is preserved as a first-class flow for
   development and as the sovereign escape hatch.
 
@@ -190,7 +190,7 @@ remote-triggered actions), this ADR is the place it gets debated.
   the workflow file).
 - `docker-compose.yml` — `image: ${ACESO_IMAGE:-ghcr.io/...}`,
   `pull_policy: always`, no `build:` block.
-- `docker-compose.dev.yml` — unchanged; preserves the local-build
+- `deploy/dev/docker-compose.yml` — unchanged; preserves the local-build
   escape hatch as a first-class development flow.
 - `README.md` "Running with Docker (production)" section — `pull`
   + `up -d` flow + SHA-pinning guidance.

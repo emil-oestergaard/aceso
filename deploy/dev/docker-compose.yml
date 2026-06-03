@@ -5,15 +5,16 @@
 # touching production. The "monitoring" network is defined here, not
 # external (unlike docker-compose.yml).
 #
-# Usage:
-#   docker compose -f docker-compose.dev.yml up --build -d
-#   docker compose -f docker-compose.dev.yml logs -f aceso
-#   docker compose -f docker-compose.dev.yml exec aceso cat /data/incidents.json
-#   docker compose -f docker-compose.dev.yml down              # keep volumes
-#   docker compose -f docker-compose.dev.yml down -v           # nuke volumes
+# Usage (run from this directory):
+#   cd deploy/dev
+#   docker compose up --build -d
+#   docker compose logs -f aceso
+#   docker compose exec aceso cat /data/incidents.json
+#   docker compose down              # keep volumes
+#   docker compose down -v           # nuke volumes
 #
 # Bootstrap note: Ollama starts empty. Pull the default model once:
-#   docker compose -f docker-compose.dev.yml exec ollama ollama pull gemma2:2b
+#   docker compose exec ollama ollama pull gemma2:2b
 
 services:
   prometheus:
@@ -27,8 +28,8 @@ services:
       - --web.console.libraries=/usr/share/prometheus/console_libraries
       - --web.console.templates=/usr/share/prometheus/consoles
     volumes:
-      - ./config/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      - ./config/test_alert.yml:/etc/prometheus/test_alert.yml:ro
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./test_alert.yml:/etc/prometheus/test_alert.yml:ro
       - prometheus-data:/prometheus
     networks:
       - monitoring
@@ -44,7 +45,7 @@ services:
     restart: unless-stopped
     command: -config.file=/etc/loki/loki-config.yml
     volumes:
-      - ./config/loki-config.yml:/etc/loki/loki-config.yml:ro
+      - ./loki-config.yml:/etc/loki/loki-config.yml:ro
       - loki-data:/loki
     networks:
       - monitoring
@@ -60,7 +61,7 @@ services:
     restart: unless-stopped
     command: -config.file=/etc/promtail/promtail-config.yml
     volumes:
-      - ./config/promtail-config.yml:/etc/promtail/promtail-config.yml:ro
+      - ./promtail-config.yml:/etc/promtail/promtail-config.yml:ro
       - /var/log:/var/log:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
     networks:

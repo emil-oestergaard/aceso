@@ -22,7 +22,7 @@
 # The root docker-compose.yml (aceso) joins it as external.
 #
 # Usage:
-#   cd monitoring
+#   cd deploy/prod
 #   docker compose up -d
 #   docker compose ps         # all four services Up
 #   docker compose logs -f    # watch for errors
