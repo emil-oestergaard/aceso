@@ -1,5 +1,9 @@
 # Prometheus config for Aceso's local dev stack.
 #
+# Prod counterpart: monitoring/prometheus.yml. The two share a filename but
+# diverge on purpose (dev = 5s cadence, no node-exporter; prod = 15s cadence,
+# node-exporter + self-scrape). Keep both; do not merge — see docs/dev-stack.md.
+#
 # Tight cadence (5s scrape, 5s eval) so the test alert fires almost
 # immediately after `up`. The rule file at /etc/prometheus/test_alert.yml
 # defines an always-firing alert so Aceso has something to diagnose.
