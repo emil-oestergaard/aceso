@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -260,5 +262,270 @@ func TestDiagnoseAlertEscalatesOnBackendFailure(t *testing.T) {
 	}
 	if !strings.Contains(inc.Error, "backend: synthetic-failure") {
 		t.Errorf("inc.Error = %q, want 'backend: synthetic-failure' substring", inc.Error)
+	}
+}
+
+// fakeOKBackend always returns a fixed, non-empty Diagnosis so the
+// success-path persistence in diagnoseAlert can be exercised without HTTP.
+type fakeOKBackend struct{ diag Diagnosis }
+
+func (f *fakeOKBackend) Diagnose(context.Context, string) (Diagnosis, error) {
+	return f.diag, nil
+}
+
+// readIncidentLines reads the NDJSON incidents file and returns its non-empty
+// lines. A missing file is reported as zero lines (not an error) so "no
+// incident written" cases read naturally.
+func readIncidentLines(t *testing.T, path string) []string {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		t.Fatalf("reading incidents file: %v", err)
+	}
+	trimmed := strings.TrimRight(string(raw), "\n")
+	if trimmed == "" {
+		return nil
+	}
+	return strings.Split(trimmed, "\n")
+}
+
+// TestAppendIncidentNDJSON pins the on-disk contract of appendIncident:
+// one JSON object per line, terminated by '\n', append-only across calls,
+// each line round-tripping back into an Incident, with omitempty honoured.
+func TestAppendIncidentNDJSON(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "incidents.json")
+
+	first := Incident{
+		Timestamp: time.Date(2026, 4, 29, 22, 0, 0, 0, time.UTC),
+		Alert:     Alert{Labels: map[string]string{"alertname": "First"}, State: "firing"},
+		Diagnosis: Diagnosis{Cause: "disk full", SuggestedAction: "prune logs"},
+		// no Error, no Escalated — must be omitted by omitempty
+	}
+	if err := appendIncident(path, first); err != nil {
+		t.Fatalf("first appendIncident: %v", err)
+	}
+
+	// Snapshot the raw bytes of line 1 so we can prove the second append
+	// leaves it untouched (O_APPEND, not truncate).
+	afterFirst, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("reading after first append: %v", err)
+	}
+	if !strings.HasSuffix(string(afterFirst), "\n") {
+		t.Errorf("file does not end with newline; NDJSON requires a trailing '\\n'")
+	}
+
+	second := Incident{
+		Timestamp: time.Date(2026, 4, 29, 22, 1, 0, 0, time.UTC),
+		Alert:     Alert{Labels: map[string]string{"alertname": "Second"}, State: "firing"},
+		Diagnosis: Diagnosis{Cause: "oom", SuggestedAction: "raise limit"},
+		Error:     "loki: boom",
+		Escalated: true,
+	}
+	if err := appendIncident(path, second); err != nil {
+		t.Fatalf("second appendIncident: %v", err)
+	}
+
+	afterSecond, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("reading after second append: %v", err)
+	}
+	if !strings.HasPrefix(string(afterSecond), string(afterFirst)) {
+		t.Errorf("second append rewrote earlier bytes; O_APPEND safety violated")
+	}
+
+	lines := strings.Split(strings.TrimRight(string(afterSecond), "\n"), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("incidents file has %d lines, want 2\n--- contents ---\n%s", len(lines), afterSecond)
+	}
+
+	// Line 1 round-trips and omits the optional fields.
+	var inc0 Incident
+	if err := json.Unmarshal([]byte(lines[0]), &inc0); err != nil {
+		t.Fatalf("decoding line 0: %v\n--- raw ---\n%s", err, lines[0])
+	}
+	if inc0.Diagnosis.Cause != "disk full" {
+		t.Errorf("line 0 Diagnosis.Cause = %q, want 'disk full'", inc0.Diagnosis.Cause)
+	}
+	if strings.Contains(lines[0], `"error"`) || strings.Contains(lines[0], `"escalated"`) {
+		t.Errorf("line 0 should omit empty error/escalated (omitempty); raw=%s", lines[0])
+	}
+
+	// Line 2 round-trips and carries the optional fields.
+	var inc1 Incident
+	if err := json.Unmarshal([]byte(lines[1]), &inc1); err != nil {
+		t.Fatalf("decoding line 1: %v\n--- raw ---\n%s", err, lines[1])
+	}
+	if inc1.Error != "loki: boom" || !inc1.Escalated {
+		t.Errorf("line 1 = %+v, want Error='loki: boom' Escalated=true", inc1)
+	}
+}
+
+// promFiringResponse is a single-firing-alert Prometheus payload whose
+// labels include `instance`, so the Loki selector is non-empty.
+const promFiringResponse = `{
+	"status": "success",
+	"data": {
+		"alerts": [
+			{
+				"labels": {"alertname": "HighCPU", "severity": "warning", "instance": "vps-01"},
+				"annotations": {"summary": "CPU above 80%"},
+				"state": "firing",
+				"activeAt": "2026-04-29T22:00:00Z",
+				"value": "0.92"
+			}
+		]
+	}
+}`
+
+const promEmptyResponse = `{"status":"success","data":{"alerts":[]}}`
+
+const lokiStreamsResponse = `{
+	"status": "success",
+	"data": {
+		"resultType": "streams",
+		"result": [
+			{"stream": {"container": "aceso"}, "values": [["1700000002000000000", "boom"]]}
+		]
+	}
+}`
+
+// newTickBrain wires a Brain over httptest Prometheus + Loki servers and a
+// fixed backend, persisting to a temp incidents file. Returns the brain and
+// the path so callers can assert what landed on disk.
+func newTickBrain(t *testing.T, promStatus int, promBody string, lokiStatus int, lokiBody string, backend Backend) (*Brain, string) {
+	t.Helper()
+
+	promSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(promStatus)
+		_, _ = w.Write([]byte(promBody))
+	}))
+	t.Cleanup(promSrv.Close)
+
+	lokiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(lokiStatus)
+		_, _ = w.Write([]byte(lokiBody))
+	}))
+	t.Cleanup(lokiSrv.Close)
+
+	path := filepath.Join(t.TempDir(), "incidents.json")
+	cfg := &Config{IncidentsPath: path, HTTPTimeout: 2 * time.Second}
+	brain := newBrain(
+		cfg,
+		newPrometheusClient(promSrv.URL, 2*time.Second),
+		newLokiClient(lokiSrv.URL, 2*time.Second),
+		backend,
+		&recordingEscalator{},
+	)
+	return brain, path
+}
+
+// TestTickPersistsDiagnosisForFiringAlert covers the happy end-to-end path:
+// one firing alert → logs fetched → backend diagnosis → exactly one incident.
+func TestTickPersistsDiagnosisForFiringAlert(t *testing.T) {
+	t.Parallel()
+
+	backend := &fakeOKBackend{diag: Diagnosis{Cause: "oom-kill", SuggestedAction: "raise memory limit"}}
+	brain, path := newTickBrain(t, http.StatusOK, promFiringResponse, http.StatusOK, lokiStreamsResponse, backend)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	brain.Tick(ctx)
+
+	lines := readIncidentLines(t, path)
+	if len(lines) != 1 {
+		t.Fatalf("incident lines = %d, want 1", len(lines))
+	}
+	var inc Incident
+	if err := json.Unmarshal([]byte(lines[0]), &inc); err != nil {
+		t.Fatalf("decoding incident: %v\n--- raw ---\n%s", err, lines[0])
+	}
+	if inc.Diagnosis.Cause != "oom-kill" {
+		t.Errorf("Diagnosis.Cause = %q, want 'oom-kill'", inc.Diagnosis.Cause)
+	}
+	if inc.Escalated {
+		t.Errorf("success path must not set escalated=true; raw=%s", lines[0])
+	}
+	if inc.Error != "" {
+		t.Errorf("success path with healthy Loki must have empty error, got %q", inc.Error)
+	}
+	if len(inc.LogLines) != 1 || inc.LogLines[0].Line != "boom" {
+		t.Errorf("expected the fetched log line on the incident, got %+v", inc.LogLines)
+	}
+}
+
+// TestTickWritesNothingOnPrometheusError covers the poll-failure short-circuit:
+// a 500 from Prometheus must produce no incident and no panic.
+func TestTickWritesNothingOnPrometheusError(t *testing.T) {
+	t.Parallel()
+
+	backend := &fakeOKBackend{diag: Diagnosis{Cause: "x", SuggestedAction: "y"}}
+	brain, path := newTickBrain(t, http.StatusInternalServerError, `boom`, http.StatusOK, lokiStreamsResponse, backend)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	brain.Tick(ctx)
+
+	if lines := readIncidentLines(t, path); len(lines) != 0 {
+		t.Fatalf("expected no incidents on prometheus error, got %d:\n%v", len(lines), lines)
+	}
+}
+
+// TestTickWritesNothingWhenNoFiringAlerts covers the empty-alerts branch.
+func TestTickWritesNothingWhenNoFiringAlerts(t *testing.T) {
+	t.Parallel()
+
+	backend := &fakeOKBackend{diag: Diagnosis{Cause: "x", SuggestedAction: "y"}}
+	brain, path := newTickBrain(t, http.StatusOK, promEmptyResponse, http.StatusOK, lokiStreamsResponse, backend)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	brain.Tick(ctx)
+
+	if lines := readIncidentLines(t, path); len(lines) != 0 {
+		t.Fatalf("expected no incidents when nothing is firing, got %d:\n%v", len(lines), lines)
+	}
+}
+
+// TestTickDegradesWhenLokiDown is the graceful-degradation contract (CLAUDE.md
+// rule 9): Loki being down must NOT skip the alert. The diagnosis still runs
+// on alert metadata alone, the incident is still persisted, and the partial
+// failure is recorded in the `error` field.
+func TestTickDegradesWhenLokiDown(t *testing.T) {
+	t.Parallel()
+
+	backend := &fakeOKBackend{diag: Diagnosis{Cause: "still-diagnosed", SuggestedAction: "do thing"}}
+	brain, path := newTickBrain(t, http.StatusOK, promFiringResponse, http.StatusInternalServerError, `loki boom`, backend)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	brain.Tick(ctx)
+
+	lines := readIncidentLines(t, path)
+	if len(lines) != 1 {
+		t.Fatalf("expected 1 incident despite Loki down, got %d", len(lines))
+	}
+	var inc Incident
+	if err := json.Unmarshal([]byte(lines[0]), &inc); err != nil {
+		t.Fatalf("decoding incident: %v\n--- raw ---\n%s", err, lines[0])
+	}
+	if inc.Diagnosis.Cause != "still-diagnosed" {
+		t.Errorf("Diagnosis.Cause = %q, want diagnosis to proceed without logs", inc.Diagnosis.Cause)
+	}
+	if !strings.Contains(inc.Error, "loki:") {
+		t.Errorf("inc.Error = %q, want it to record the loki partial failure", inc.Error)
+	}
+	if inc.Escalated {
+		t.Errorf("Loki-down is a partial failure, not an escalation; escalated should be false")
+	}
+	if len(inc.LogLines) != 0 {
+		t.Errorf("expected no log lines when Loki was down, got %+v", inc.LogLines)
 	}
 }
